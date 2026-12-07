@@ -39,7 +39,8 @@ namespace ryoanji
  * @param[in]    sourceCenter   x,y,z center and square MAC radius of each cell in [0:numTreeNodes]
  * @param[in]    Multipoles     cell multipoles, on device
  * @param[in]    G              gravitational constant
- * @param[in]    numShells      number of periodic replicas in each dimension to include
+ * @param[in]    numShells      number of periodic replicas to include along each periodic axis
+ * @param[in]    boxL           replica period of each axis (replicaPeriods(box)), 0 for an axis without replicas
  * @param[in]    boxL           length of coordinate bounding box in each dimension
  * @param[inout] p              output body potential to add to if not nullptr
  * @param[inout] ax, ay, az     output body acceleration to add to

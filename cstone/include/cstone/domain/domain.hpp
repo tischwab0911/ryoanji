@@ -218,6 +218,7 @@ public:
         // Continuing with an inconsistent layout loses or duplicates particles and lets the
         // gravity traversal approximate missing near-field leaves by their multipoles.
         if (fail) { throw std::runtime_error("cstone: LET refinement did not converge (mode " + std::to_string(fail) + ")"); }
+        verifyHaloCounts();
 
         updateLayout(sorter, keyView, particleKeys, std::tie(x, y, z, h), particleProperties, scratch);
         setupHalos(particleKeys, x, y, z, h, scratch);
@@ -337,6 +338,7 @@ private:
         // Continuing with an inconsistent layout loses or duplicates particles and lets the
         // gravity traversal approximate missing near-field leaves by their multipoles.
         if (fail) { throw std::runtime_error("cstone: LET refinement did not converge (mode " + std::to_string(fail) + ")"); }
+        verifyHaloCounts();
 
         // diagnostics(keyView.size());
 
@@ -464,6 +466,20 @@ public:
     const Exec& exec() const { return exec_; }
 
 private:
+    /*! @brief collective: throw HaloCountMismatch on every rank if any rank's halo receive counts disagree with
+     *         what its peers will send (see Halos::verifyExchangeCounts), before any halo is exchanged
+     */
+    void verifyHaloCounts() const
+    {
+        int bad = halos_.verifyExchangeCounts(focusTree_.treeLeaves(), focusTree_.assignment(), layout_);
+        MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_SUM, comm_);
+        if (bad)
+        {
+            throw HaloCountMismatch("cstone: halo send and receive counts disagree for " + std::to_string(bad) +
+                                    " rank pairs (details on stderr)");
+        }
+    }
+
     //! @brief bounds initialization on first call, use all particles
     void initBounds(std::size_t bufferSize)
     {

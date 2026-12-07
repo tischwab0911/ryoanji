@@ -169,7 +169,7 @@ void computeGravityGroup(const util::array<Vec4<T1>, N>& target, const TreeNodeI
  * @param[inout] ay              location to add y-acceleration to, per particle
  * @param[inout] az              location to add z-acceleration to, per particle
  * @param[inout] ugravTot        total gravitational potential, one element
- * @param[in]    numShells       number of periodic images to include per dimension
+ * @param[in]    numShells       number of periodic images to include along each periodic axis of @p box
  */
 template<class MType, class T1, class T2, class Tm>
 void computeGravity(const TreeNodeIndex* childOffsets, const TreeNodeIndex* parents,
@@ -197,13 +197,16 @@ void computeGravity(const TreeNodeIndex* childOffsets, const TreeNodeIndex* pare
             potAndAcc[k] = {0, 0, 0, 0};
         }
 
-        for (int iz = -numShells; iz <= numShells; ++iz)
+        const Vec3<T1> period  = replicaPeriods(box);
+        const int      shellsX = replicaShells(period[0], numShells), shellsY = replicaShells(period[1], numShells),
+                       shellsZ = replicaShells(period[2], numShells);
+        for (int iz = -shellsZ; iz <= shellsZ; ++iz)
         {
-            for (int iy = -numShells; iy <= numShells; ++iy)
+            for (int iy = -shellsY; iy <= shellsY; ++iy)
             {
-                for (int ix = -numShells; ix <= numShells; ++ix)
+                for (int ix = -shellsX; ix <= shellsX; ++ix)
                 {
-                    Vec4<T1> pbcShift{ix * box.lx(), iy * box.ly(), iz * box.lz(), 0};
+                    Vec4<T1> pbcShift{ix * period[0], iy * period[1], iz * period[2], 0};
 
                     auto targetsShifted = targets;
                     for (auto& t_ : targetsShifted)
@@ -243,11 +246,13 @@ void directSum(const Tc* x, const Tc* y, const Tc* z, const Th* h, const Tm* m, 
         Vec3<Tc> target{x[t], y[t], z[t]};
         Tc       target_h = h[t];
 
-        for (int iz = -numShells; iz <= numShells; ++iz)
+        const int shellsX = replicaShells(boxL[0], numShells), shellsY = replicaShells(boxL[1], numShells),
+                  shellsZ = replicaShells(boxL[2], numShells);
+        for (int iz = -shellsZ; iz <= shellsZ; ++iz)
         {
-            for (int iy = -numShells; iy <= numShells; ++iy)
+            for (int iy = -shellsY; iy <= shellsY; ++iy)
             {
-                for (int ix = -numShells; ix <= numShells; ++ix)
+                for (int ix = -shellsX; ix <= shellsX; ++ix)
                 {
                     auto targetRepl = target + Vec3<Tc>{ix * boxL[0], iy * boxL[1], iz * boxL[2]};
 

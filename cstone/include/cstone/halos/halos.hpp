@@ -15,7 +15,9 @@
 
 #pragma once
 
+#include <cstdio>
 #include <span>
+#include <stdexcept>
 
 #include "cstone/domain/exchange_keys.hpp"
 #include "cstone/domain/index_ranges.hpp"
@@ -38,6 +40,18 @@ void haloExchangeGpu(int epoch,
                      MPI_Comm comm,
                      execution::Gpu exec,
                      Arrays... arrays);
+
+/*! @brief Halo send and receive lists disagree between ranks (thrown on all ranks together)
+ *
+ * A rank would wait for a halo message its peer never sends (hang), or a message would stay unmatched and,
+ * once the halo tags are reused after a domain rebuild, be consumed by a later exchange as if it belonged to
+ * it (silent corruption). The particle arrays are as distributed by the current sync; the halos are not
+ * exchanged.
+ */
+struct HaloCountMismatch : public std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
 
 template<class KeyType>
 class Halos
@@ -109,6 +123,60 @@ public:
                                 comm_, exec, rawPtr(arrays)...);
             },
             arrays);
+    }
+
+    /*! @brief Collective check that every rank sends exactly the halo counts its peers expect
+     *
+     * @param[in] leaves      the (focus) tree leaves passed to exchangeRequests
+     * @param[in] assignment  their assignment to ranks
+     * @param[in] layout      the layout passed to exchangeRequests
+     * @return                number of peers (on this rank) whose message count disagrees; each disagreement is
+     *                        printed to stderr with the halo leaves this rank expects from that peer
+     *
+     * Receivers derive the expected count of each peer from their own layout, senders the sent count from the
+     * requested key ranges in theirs. One MPI_Alltoall of the send counts compares the two.
+     */
+    int verifyExchangeCounts(std::span<const KeyType> leaves,
+                             std::span<const TreeIndexPair> assignment,
+                             std::span<const LocalIndex> layout) const
+    {
+        int numRanks = int(assignment.size());
+        std::vector<unsigned long long> sends(numRanks, 0), received(numRanks, 0);
+        for (int r = 0; r < numRanks && r < int(outgoingHaloIndices_.size()); ++r)
+        {
+            sends[r] = outgoingHaloIndices_[r].totalCount();
+        }
+        MPI_Alltoall(sends.data(), 1, MPI_UNSIGNED_LONG_LONG, received.data(), 1, MPI_UNSIGNED_LONG_LONG, comm_);
+
+        int bad = 0;
+        for (int peer = 0; peer < numRanks; ++peer)
+        {
+            unsigned long long expected = peer < int(incomingHaloIndices_.size()) ? incomingHaloIndices_[peer].count() : 0;
+            if (peer == myRank_ || expected == received[peer]) { continue; }
+            if (bad++ >= 4) { continue; }
+            // the halo leaves this rank expects from peer: number, first and last with their counts
+            TreeNodeIndex first = -1, last = -1, numLeaves = 0;
+            for (TreeNodeIndex i = assignment[peer].start(); i < assignment[peer].end(); ++i)
+            {
+                if (layout[i + 1] == layout[i]) { continue; }
+                if (first < 0) { first = i; }
+                last = i;
+                ++numLeaves;
+            }
+            std::fprintf(stderr,
+                         "[cstone halo check] rank %d expects %llu halo particles from rank %d, which sends %llu; "
+                         "%d expected leaves",
+                         myRank_, expected, peer, received[peer], int(numLeaves));
+            for (TreeNodeIndex i : {first, last})
+            {
+                if (i < 0) { continue; }
+                std::fprintf(stderr, " | leaf %d keys [%llo, %llo) level %u count %u", int(i),
+                             (unsigned long long)leaves[i], (unsigned long long)leaves[i + 1],
+                             treeLevel<KeyType>(leaves[i + 1] - leaves[i]), unsigned(layout[i + 1] - layout[i]));
+            }
+            std::fprintf(stderr, "\n");
+        }
+        return bad;
     }
 
 private:

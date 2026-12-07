@@ -92,11 +92,14 @@ void directSum(size_t first, size_t last, size_t numBodies, Vec3<T> boxL, int nu
     unsigned numThreads = DirectConfig::numThreads;
     unsigned numBlocks  = (numTargets - 1) / numThreads + 1;
 
-    for (int iz = -numShells; iz <= numShells; ++iz)
+    // boxL: replica period per axis, 0 for an axis without replicas (see replicaPeriods)
+    const int shellsX = replicaShells(boxL[0], numShells), shellsY = replicaShells(boxL[1], numShells),
+              shellsZ = replicaShells(boxL[2], numShells);
+    for (int iz = -shellsZ; iz <= shellsZ; ++iz)
     {
-        for (int iy = -numShells; iy <= numShells; ++iy)
+        for (int iy = -shellsY; iy <= shellsY; ++iy)
         {
-            for (int ix = -numShells; ix <= numShells; ++ix)
+            for (int ix = -shellsX; ix <= shellsX; ++ix)
             {
                 auto pbcShift = Vec3<T>{ix * boxL[0], iy * boxL[1], iz * boxL[2]};
                 directKernel<<<numBlocks, numThreads>>>(first, last, numBodies, pbcShift, x, y, z, m, h, p, ax, ay, az);

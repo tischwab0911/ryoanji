@@ -400,8 +400,8 @@ static uint64_t retriedGroupsLast = 0;
  * @param[in]    sourceCenter   x,y,z center and square MAC radius of each cell in [0:numTreeNodes]
  * @param[in]    Multipoles     cell multipoles, on device
  * @param[in]    G              gravitational constant
- * @param[in]    numShells      number of periodic replicas in each dimension to include
- * @param[in]    boxL           length of coordinate bounding box in each dimension
+ * @param[in]    numShells      number of periodic replicas to include along each periodic axis
+ * @param[in]    boxL           replica period of each axis (replicaPeriods(box)), 0 for an axis without replicas
  * @param[inout] p              output body potential to add to if not nullptr
  * @param[inout] ax, ay, az     output body acceleration to add to
  * @param[-]     gmPool         temporary storage for the cell traversal stack, uninitialized
@@ -488,11 +488,13 @@ __global__ __launch_bounds__(TravConfig::numThreads) void traverseKernel(
 
         unsigned numM2P = 0, numP2P = 0, maxStack = 0;
         bool overflow = false;
-        for (int iz = -numShells; iz <= numShells; ++iz)
+        const int shellsX = replicaShells(boxL[0], numShells), shellsY = replicaShells(boxL[1], numShells),
+                  shellsZ = replicaShells(boxL[2], numShells);
+        for (int iz = -shellsZ; iz <= shellsZ; ++iz)
         {
-            for (int iy = -numShells; iy <= numShells; ++iy)
+            for (int iy = -shellsY; iy <= shellsY; ++iy)
             {
-                for (int ix = -numShells; ix <= numShells; ++ix)
+                for (int ix = -shellsX; ix <= shellsX; ++ix)
                 {
                     {
                         Vec3<Tf> pbcShift{ix * boxL[0], iy * boxL[1], iz * boxL[2]};
